@@ -125,6 +125,30 @@ class Missile:
         pygame.draw.polygon(surf, RED, [(x + 3, y + 8), (x + 7, y + 14), (x + 3, y + 14)])
 
 
+class Heart:
+    def __init__(self):
+        self.x = random.randint(60, WIDTH - 60)
+        self.y = -30
+        self.speed = 150
+        self.alive = True
+
+    @property
+    def rect(self):
+        return pygame.Rect(self.x - 18, self.y - 18, 36, 36)
+
+    def update(self, dt):
+        self.y += self.speed * dt
+        if self.y > HEIGHT + 30:
+            self.alive = False
+
+    def draw(self, surf):
+        x, y = int(self.x), int(self.y)
+        pygame.draw.circle(surf, RED, (x - 7, y - 3), 8)
+        pygame.draw.circle(surf, RED, (x + 7, y - 3), 8)
+        pygame.draw.polygon(surf, RED, [(x - 15, y + 3), (x + 15, y + 3), (x, y + 20)])
+        pygame.draw.circle(surf, PINK, (x - 9, y - 6), 3)
+
+
 class Alien:
     SIZE = 46
     APPEAR_TIME = 0.6
@@ -253,12 +277,15 @@ class Game:
     def start_level(self):
         self.missiles = []
         self.aliens = []
+        self.hearts = []
         self.particles = []
         self.pending_spawns = []  # countdown timers for aliens about to appear
         self.kills = 0
         self.intro_timer = 1.8
         self.shake = 0.0
         self.player.invulnerable = 1.0
+        if self.level % 3 == 0:
+            self.hearts.append(Heart())
         self.fill_spawns()
         if self.state != "menu":
             self.state = "intro"
@@ -283,6 +310,11 @@ class Game:
             self.state = "gameover"
         else:
             self.player.invulnerable = 2.0
+
+    def collect_heart(self):
+        self.lives += 1
+        self.score += 250
+        self.explode(self.player.x, self.player.y - 20, PINK, 18)
 
     def fire(self):
         if self.player.cooldown <= 0:
@@ -322,8 +354,21 @@ class Game:
 
         for m in self.missiles:
             m.update(dt)
+        for heart in self.hearts:
+            heart.update(dt)
         for a in self.aliens:
             a.update(dt)
+
+        # missile vs heart
+        for m in self.missiles:
+            if not m.alive:
+                continue
+            for heart in self.hearts:
+                if heart.alive and m.rect.colliderect(heart.rect):
+                    m.alive = False
+                    heart.alive = False
+                    self.collect_heart()
+                    break
 
         # missile vs alien
         for m in self.missiles:
@@ -358,6 +403,7 @@ class Game:
 
         self.missiles = [m for m in self.missiles if m.alive]
         self.aliens = [a for a in self.aliens if a.alive]
+        self.hearts = [heart for heart in self.hearts if heart.alive]
 
         # level complete?
         if self.kills >= kills_needed(self.level):
@@ -392,9 +438,8 @@ class Game:
     def draw_hud(self):
         self.text(self.font, f"SCORE {self.score}", WHITE, topleft=(14, 10))
         self.text(self.font, f"LEVEL {self.level}/{MAX_LEVEL}", YELLOW, center=(WIDTH // 2, 24))
-        for i in range(START_LIVES):
-            col = RED if i < self.lives else (70, 40, 40)
-            self.draw_heart(WIDTH - 30 - i * 36, 24, 10, col)
+        for i in range(self.lives):
+            self.draw_heart(WIDTH - 30 - i * 36, 24, 10, RED)
         # progress bar
         need = kills_needed(self.level)
         frac = min(1.0, self.kills / need)
@@ -426,6 +471,8 @@ class Game:
             a.draw(world)
         for m in self.missiles:
             m.draw(world)
+        for heart in self.hearts:
+            heart.draw(world)
         if self.state != "gameover":
             self.player.draw(world, self.time)
         for p in self.particles:
